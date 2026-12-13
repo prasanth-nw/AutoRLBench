@@ -521,15 +521,18 @@ def evaluate_one_llm(spec: dict[str, Any], raw_answer: str, source: Path, old: d
             key = (label, re.sub(r"\s+", " ", mention.lower()).strip())
         if not key[1]:
             continue
+        quote = str(item.get("evidence_quote", ""))
         row = mention_rows.setdefault(
             key,
             {
                 "entity_id": gid if label == "MATCH" and gid in gt_entities else None,
                 "label": label,
                 "mention": mention,
-                "evidence_quote": str(item.get("evidence_quote", "")),
+                "evidence_quote": quote,
             },
         )
+        if quote and not _quote_grounded(str(row.get("evidence_quote", "")), raw_answer) and _quote_grounded(quote, raw_answer):
+            row["evidence_quote"] = quote
         supports = item.get("supporting_mentions")
         if isinstance(supports, list) and supports:
             row.setdefault("supporting_mentions", [])
@@ -539,11 +542,16 @@ def evaluate_one_llm(spec: dict[str, Any], raw_answer: str, source: Path, old: d
                     row["supporting_mentions"].append(support)
     entity_mentions = list(mention_rows.values())
     # Entity extraction also returns evidence_quote fields.  Apply the same
-    # source-of-truth check used by mechanism/evidence stages so a model cannot
-    # pollute the audit table by copying a GT claim into an entity quote.
+    # source-of-truth check used by mechanism/evidence stages so an ungrounded
+    # or empty MATCH quote cannot receive TP credit.
     for row in entity_mentions:
         quote = str(row.get("evidence_quote", ""))
-        if quote and not _quote_grounded(quote, raw_answer):
+        if row["label"] == "MATCH":
+            if not quote or not _quote_grounded(quote, raw_answer):
+                row["quote_ungrounded"] = True
+                row["evidence_quote"] = ""
+                matched.discard(str(row.get("entity_id", "")))
+        elif quote and not _quote_grounded(quote, raw_answer):
             row["quote_ungrounded"] = True
             row["evidence_quote"] = ""
     required_ids = {e["id"] for e in spec.get("target_entities", []) if e.get("required", True)}

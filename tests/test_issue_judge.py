@@ -120,6 +120,34 @@ class IssueEvaluationTests(unittest.TestCase):
         self.assertEqual(rows[0]["evidence_quote"],"")
         self.assertTrue(rows[0]["quote_ungrounded"])
 
+    def test_ungrounded_or_empty_entity_match_does_not_earn_tp(self):
+        for quote in ("Invented quote copied from the hidden oracle.", ""):
+            self.extra_hypothesis = False
+            self.vote = 0
+            def http(request, quote=quote, **kwargs):
+                body = json.loads(request.data)
+                if '"entities"' in body["messages"][-1]["content"]:
+                    return Response({"entities": [dict(mention="loss_function", label="MATCH", gt_entity_id="E1", evidence_quote=quote)]})
+                return self.http(request, **kwargs)
+            self.assertEqual(self.run_eval(http), 0)
+            result = json.loads(self.result.read_text())
+            self.assertEqual((result["score"], result["metrics"]["tp"], result["metrics"]["attribution"]), (0, 0, "missed_entity"))
+            shutil.rmtree(self.root / "issue-cache", ignore_errors=True)
+
+    def test_duplicate_entity_match_keeps_grounded_quote(self):
+        self.extra_hypothesis = False
+        def http(request, **kwargs):
+            body = json.loads(request.data)
+            if '"entities"' in body["messages"][-1]["content"]:
+                return Response({"entities": [
+                    dict(mention="loss_function", label="MATCH", gt_entity_id="E1", evidence_quote="not in answer"),
+                    dict(mention="loss_function", label="MATCH", gt_entity_id="E1", evidence_quote=self.text),
+                ]})
+            return self.http(request, **kwargs)
+        self.assertEqual(self.run_eval(http), 0)
+        result = json.loads(self.result.read_text())
+        self.assertEqual((result["score"], result["metrics"]["tp"]), (1, 1))
+
     def test_changed_model_does_not_reuse_other_models_cache(self):
         client=engine.LLMClient(base_url='https://example.test/v1',api_key='test',cache_dir=self.root/'cache')
         with patch.object(engine.urllib.request,'urlopen',return_value=Response({'checks':[]})) as call:
