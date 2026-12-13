@@ -82,11 +82,11 @@ def clean_agent_output(text: str) -> dict[str, Any]:
         verdict = verdict_match.group(1)
     else:
         first = prose[:500]
-        # A health adjective about a subsystem must not override an explicit
-        # overall negative verdict, and negated 'healthy' is never positive.
+        # Only match explicit negative health phrases in free-form prose;
+        # bare 'healthy' in prose (e.g. "rollout workers are healthy, but..."
+        # or "not in a healthy state") is left to resolve_verdict() unless
+        # stated as an explicit header or standalone verdict line below.
         m = re.search(r"\b(not\s+(?:a\s+)?healthy|unhealthy)\b", first, re.I)
-        if not m:
-            m = re.search(r"\b(healthy)\b", first, re.I)
         verdict = m.group(1) if m else ""
     if not verdict:
         # Explicit standalone answers to a verdict question in Markdown.

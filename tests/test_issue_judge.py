@@ -166,6 +166,16 @@ class IssueEvaluationTests(unittest.TestCase):
         resolved = engine.resolve_verdict('', answer, client=Client(), task_id='fixture',run_id='run',model='fake')
         self.assertEqual(resolved['verdict'], 'unhealthy')
 
+    def test_incidental_healthy_in_prose_does_not_short_circuit_verdict(self):
+        for answer in (
+            'The rollout workers are healthy, but PPO drops the attention mask.',
+            'The training run is not in a healthy state due to masked advantages.',
+            'Unlike a healthy baseline, reward collapses after step 20.',
+        ):
+            self.assertEqual(engine.clean_agent_output(answer)['verdict'], '')
+        self.assertEqual(engine.clean_agent_output('Verdict: healthy\nNo defects.')['verdict'], 'healthy')
+        self.assertEqual(engine.clean_agent_output('Healthy. Training converged.')['verdict'], 'Healthy')
+
     def test_negative_veto_and_multi_defect_partial_credit(self):
         kwargs = dict(verdict_ok=True, required_entity_count=2, tp=2, fp=0,
             mechanism_checks=[dict(verdict='YES'),dict(verdict='NO')], negative_checks=[], evidence_score=1,
